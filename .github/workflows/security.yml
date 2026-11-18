@@ -31,10 +31,10 @@ jobs:
       run: npm ci
     
     - name: Run npm audit
-      # MCP SDK 1.29.0 dipende da @hono/node-server 1.x. La sola advisory
-      # moderata residua riguarda serve-static su Windows, non il trasporto
-      # stdio eseguito in questo container Linux.
-      run: npm audit --audit-level=high
+      # Solo dipendenze di runtime: le devDependencies (vitest/vite) non
+      # finiscono nel pacchetto ne' nell'immagine Docker. picomatch <=4.0.7
+      # (GHSA-fc5q-39xc-vjpf, solo dev) non ha ancora una versione corretta.
+      run: npm audit --omit=dev --audit-level=high
     
     # - name: Run Snyk security test
     #   uses: snyk/actions/node@master
