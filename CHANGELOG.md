@@ -2,6 +2,16 @@
 
 All notable changes to this project will be documented in this file.
 
+## [Unreleased]
+
+### Fixed
+- **Trakt asked to re-authenticate after every restart.** Trakt rotates the refresh token on each refresh, but renewed tokens lived only in memory, so a restarted process came back with the already-invalidated `TRAKT_REFRESH_TOKEN` from its environment. The new optional `TRAKT_TOKEN_FILE` persists every token pair (atomic write, mode `0600`) and takes precedence over the environment at startup.
+- Concurrent 401 responses now share a single token refresh instead of each spending the same single-use refresh token.
+- A 401 on the OAuth endpoints no longer triggers a refresh attempt.
+
+### Security
+- Bumped `axios` to 1.23.0 ([GHSA-6746-99mh-37fc](https://github.com/advisories/GHSA-6746-99mh-37fc)) and `hono` to 4.13.28 ([GHSA-fchq-xxfc-3c5m](https://github.com/advisories/GHSA-fchq-xxfc-3c5m)).
+
 ## [1.2.0] — 2026-04-15
 
 ### Fixed

@@ -92,6 +92,35 @@ con:
 I blocchi `env`, `options`, Paperless, Trilium e `mcpProxy` non devono
 cambiare. Non inserire token, URL privati o altri segreti nel repository.
 
+## Persistenza dei token Trakt
+
+Trakt invalida il refresh token appena viene usato: senza un file persistente
+il proxy, dopo ogni riavvio o aggiornamento, riparte dai token ormai scaduti
+del `.env` e chiede una nuova autenticazione. Una sola volta:
+
+1. Nel `docker-compose.yml` attivo aggiungere al servizio `plex-mcp`, accanto
+   al mount di `config.json`:
+
+   ```yaml
+   - ./trakt:/data/trakt
+   ```
+
+2. Nella stessa posizione dove sono definiti `TRAKT_CLIENT_ID` e
+   `TRAKT_CLIENT_SECRET` (blocco `env` del server Plex in `config.json`
+   oppure `.env`) aggiungere:
+
+   ```text
+   TRAKT_TOKEN_FILE=/data/trakt/tokens.json
+   ```
+
+3. Ricreare il proxy, eseguire `trakt_authenticate` e `trakt_complete_auth`,
+   poi verificare che sul NAS esista `trakt/tokens.json`.
+
+Da quel momento ogni rinnovo viene scritto nel file (permessi `0600`), che ha
+la precedenza su `TRAKT_ACCESS_TOKEN` e `TRAKT_REFRESH_TOKEN`; queste due
+variabili possono restare ma non servono più. Il file contiene credenziali:
+non copiarlo nel repository e includerlo nei backup come gli altri segreti.
+
 ## Validazione e prima migrazione
 
 Solo l'operatore del QNAP esegue questi comandi. Prima del pull, entrare nella
