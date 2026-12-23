@@ -45,9 +45,16 @@ export class TraktClient {
   private http: AxiosInstance;
   private rateLimitDelay: number = TRAKT_INITIAL_RATE_LIMIT_DELAY;
   private lastRequestTime: number = 0;
+  private refreshInFlight?: Promise<TraktTokens>;
+  private readonly onTokens?: (tokens: TraktTokens) => void;
 
-  constructor(config: TraktConfig) {
+  /**
+   * @param onTokens called whenever new tokens are obtained (authentication or
+   *   refresh), so they can be persisted across restarts.
+   */
+  constructor(config: TraktConfig, onTokens?: (tokens: TraktTokens) => void) {
     this.config = config;
+    this.onTokens = onTokens;
     this.http = axios.create({
       baseURL: config.baseUrl,
       timeout: TRAKT_API_TIMEOUT,
@@ -98,8 +105,10 @@ export class TraktClient {
         }
 
         if (error.response?.status === 401) {
-          // Unauthorized - try to refresh token
-          if (this.config.refreshToken) {
+          // Unauthorized - try to refresh token. Never for the OAuth calls
+          // themselves: a 401 there would wait on its own refresh forever.
+          const isOAuthCall = error.config?.url?.startsWith('/oauth/') ?? false;
+          if (this.config.refreshToken && !isOAuthCall) {
             try {
               await this.refreshAccessToken();
               // Retry the original request with new token
@@ -183,8 +192,7 @@ export class TraktClient {
       case 200: {
         const tokens = response.data;
         tokens.created_at = Math.floor(Date.now() / 1000);
-        this.config.accessToken = tokens.access_token;
-        this.config.refreshToken = tokens.refresh_token;
+        this.storeTokens(tokens);
         return { status: 'authorized', tokens };
       }
       case 400:
@@ -218,9 +226,7 @@ export class TraktClient {
       const tokens = response.data;
       tokens.created_at = Math.floor(Date.now() / 1000);
 
-      // Store tokens in config
-      this.config.accessToken = tokens.access_token;
-      this.config.refreshToken = tokens.refresh_token;
+      this.storeTokens(tokens);
 
       return tokens;
     } catch (error) {
@@ -237,9 +243,20 @@ export class TraktClient {
       throw new Error('No refresh token available');
     }
 
+    // Trakt invalidates a refresh token once used: concurrent 401s must share
+    // a single refresh instead of each spending the same token.
+    if (!this.refreshInFlight) {
+      this.refreshInFlight = this.doRefresh(this.config.refreshToken).finally(() => {
+        this.refreshInFlight = undefined;
+      });
+    }
+    return this.refreshInFlight;
+  }
+
+  private async doRefresh(refreshToken: string): Promise<TraktTokens> {
     try {
       const response = await this.http.post<TraktTokens>('/oauth/token', {
-        refresh_token: this.config.refreshToken,
+        refresh_token: refreshToken,
         client_id: this.config.clientId,
         client_secret: this.config.clientSecret,
         redirect_uri: this.config.redirectUri,
@@ -248,16 +265,19 @@ export class TraktClient {
 
       const tokens = response.data;
       tokens.created_at = Math.floor(Date.now() / 1000);
-
-      // Update stored tokens
-      this.config.accessToken = tokens.access_token;
-      this.config.refreshToken = tokens.refresh_token;
+      this.storeTokens(tokens);
 
       return tokens;
     } catch (error) {
       const msg = error instanceof Error ? error.message : String(error);
       throw new Error(`Token refresh failed: ${msg}`);
     }
+  }
+
+  private storeTokens(tokens: TraktTokens): void {
+    this.config.accessToken = tokens.access_token;
+    this.config.refreshToken = tokens.refresh_token;
+    this.onTokens?.(tokens);
   }
 
   /**

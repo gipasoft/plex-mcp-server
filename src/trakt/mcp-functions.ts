@@ -4,6 +4,7 @@
  */
 
 import { TraktClient } from './client.js';
+import { TraktTokenStore } from './token-store.js';
 import { TraktSyncEngine, PlexAPIClient } from './sync.js';
 import { PlexToTraktMapper } from './mapper.js';
 import {
@@ -64,6 +65,7 @@ export class TraktMCPFunctions {
   private mapper: PlexToTraktMapper;
   private isInitialized: boolean = false;
   private pendingDevice?: PendingDeviceAuth;
+  private tokenStore?: TraktTokenStore;
 
   constructor(private plexClient: PlexAPIClient) {
     this.mapper = new PlexToTraktMapper();
@@ -107,7 +109,18 @@ export class TraktMCPFunctions {
       throw new Error('TRAKT_CLIENT_ID and TRAKT_CLIENT_SECRET environment variables are required');
     }
 
-    this.traktClient = new TraktClient(config);
+    // Tokens saved at runtime are newer than the ones in the environment,
+    // whose refresh token Trakt has already invalidated after the first refresh.
+    const tokenFile = process.env.TRAKT_TOKEN_FILE?.trim();
+    this.tokenStore = tokenFile ? new TraktTokenStore(tokenFile) : undefined;
+    const stored = this.tokenStore?.load();
+    if (stored) {
+      config.accessToken = stored.accessToken;
+      config.refreshToken = stored.refreshToken;
+    }
+
+    const store = this.tokenStore;
+    this.traktClient = new TraktClient(config, store ? (tokens) => store.save(tokens) : undefined);
     this.syncEngine = new TraktSyncEngine(this.traktClient, this.plexClient);
     this.isInitialized = true;
   }
@@ -250,13 +263,24 @@ export class TraktMCPFunctions {
         scope: tokens.scope,
         created_at: tokens.created_at
       },
-      message: 'Authentication successful! Add these to your environment config to persist across restarts:',
-      env_config: `TRAKT_ACCESS_TOKEN=${tokens.access_token}\nTRAKT_REFRESH_TOKEN=${tokens.refresh_token}`,
-      nextSteps: [
-        'Add the above TRAKT_ACCESS_TOKEN and TRAKT_REFRESH_TOKEN to your MCP client env config or .env file',
-        'Use trakt_get_auth_status to verify authentication',
-        'Start syncing with trakt_sync_to_trakt'
-      ]
+      ...(this.tokenStore
+        ? {
+            message: 'Authentication successful! Tokens are saved to TRAKT_TOKEN_FILE and renewed there automatically.',
+            nextSteps: [
+              'Use trakt_get_auth_status to verify authentication',
+              'Start syncing with trakt_sync_to_trakt'
+            ]
+          }
+        : {
+            message: 'Authentication successful! Add these to your environment config to persist across restarts:',
+            env_config: `TRAKT_ACCESS_TOKEN=${tokens.access_token}\nTRAKT_REFRESH_TOKEN=${tokens.refresh_token}`,
+            nextSteps: [
+              'Add the above TRAKT_ACCESS_TOKEN and TRAKT_REFRESH_TOKEN to your MCP client env config or .env file',
+              'Or set TRAKT_TOKEN_FILE to a persistent path so renewed tokens survive restarts',
+              'Use trakt_get_auth_status to verify authentication',
+              'Start syncing with trakt_sync_to_trakt'
+            ]
+          })
     };
   }
 

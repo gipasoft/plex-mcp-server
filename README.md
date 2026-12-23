@@ -89,7 +89,8 @@ npx plex-mcp-server
         "RADARR_API_KEY": "optional_radarr_api_key",
 
         "TRAKT_CLIENT_ID": "optional_trakt_client_id",
-        "TRAKT_CLIENT_SECRET": "optional_trakt_client_secret"
+        "TRAKT_CLIENT_SECRET": "optional_trakt_client_secret",
+        "TRAKT_TOKEN_FILE": "/optional/path/trakt-tokens.json"
       }
     }
   }
@@ -364,6 +365,7 @@ Contributions are welcome! Please feel free to submit a Pull Request. For major 
 - Ensure `TRAKT_CLIENT_ID` and `TRAKT_CLIENT_SECRET` are both set
 - Use the `trakt_authenticate` tool to start the OAuth flow
 - Complete authentication with `trakt_complete_auth` using the code from Trakt
+- Trakt invalidates a refresh token as soon as it is used, so tokens renewed at runtime are lost on restart unless `TRAKT_TOKEN_FILE` points to a writable, persistent file. When set, the server saves every new token pair there (mode `0600`) and prefers it over `TRAKT_ACCESS_TOKEN` / `TRAKT_REFRESH_TOKEN` at startup
 
 **MCP client issues:**
 - Ensure the path is set to `build/plex-mcp-server.js` (the unified server)

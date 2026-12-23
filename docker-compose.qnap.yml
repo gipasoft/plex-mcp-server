@@ -9,6 +9,8 @@ services:
       - .env
     volumes:
       - ./config.json:/config/config.json:ro
+      # Token Trakt rinnovati a runtime (TRAKT_TOKEN_FILE=/data/trakt/tokens.json)
+      - ./trakt:/data/trakt
     ports:
       - "9097:9090"
     command: ["-config", "/config/config.json"]
